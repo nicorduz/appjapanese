@@ -314,7 +314,7 @@ const SEED={
 };
 const KEY="jp.study.v1";
 const DEFAULT={userVocab:[],userGrammar:[],userTopics:{},theory:{},hidden:{},star:{},srs:{},learn:{},myEx:{},
-  stats:{streak:0,best:0,last:null,reviews:0,history:{},intake:{},gintake:{},learnSeq:0},
+  stats:{streak:0,best:0,last:null,reviews:0,history:{},intake:{},gintake:{},learnSeq:0,seenSeq:0},
   settings:{dailyGoal:20,newPerDay:15,dir:"jp2es",learnGoal:8,dailyNew:5,gDailyNew:5,aiProxy:"",aiToken:"",aiModel:"gpt-4o-mini",aiOn:true,grammarPick:[]}};
 let S;
 try{S=Object.assign(structuredClone(DEFAULT),JSON.parse(localStorage.getItem(KEY)||"{}"));}
@@ -325,6 +325,17 @@ S.settings=Object.assign(structuredClone(DEFAULT.settings),S.settings);
 if(/gemini/i.test(S.settings.aiModel||""))S.settings.aiModel="gpt-4o-mini";
 if(!S.stats.gintake)S.stats.gintake={};
 if(!S.myEx)S.myEx={};
+if(!S.stats.seenSeq)S.stats.seenSeq=0;
+(function(){ // backfill 'firstSeen' (order first shown) for entries saved before this feature
+  var need=Object.keys(S.learn||{}).filter(function(k){return S.learn[k]&&!S.learn[k].firstSeen;});
+  if(!need.length)return;
+  need.sort(function(a,b){var A=S.learn[a],B=S.learn[b];
+    var ad=(A.since||A.on||""),bd=(B.since||B.on||"");
+    if(ad!==bd)return ad<bd?-1:1;
+    return ((A.seq||0)-(B.seq||0))||((A.at||0)-(B.at||0));});
+  need.forEach(function(k){S.learn[k].firstSeen=(S.stats.seenSeq=(S.stats.seenSeq||0)+1);});
+  try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){}
+})();
 let saveT=null;
 function save(){clearTimeout(saveT);saveT=setTimeout(()=>{try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){toast("No se pudo guardar (almacenamiento lleno)");}},120);}
 
@@ -356,10 +367,10 @@ function dueCount(){const r=dueReviews().length;const n=Math.min(newItems().leng
 function learnStatus(key){const s=S.learn[key];return s?s.status:"new";}
 function isLearned(key){return learnStatus(key)==="learned";}
 function markLearned(key){const t=today();const c=S.learn[key];
-  if(!(c&&c.status==="learned")){S.stats.learnSeq=(S.stats.learnSeq||0)+1;S.learn[key]={status:"learned",on:t,at:Date.now(),seq:S.stats.learnSeq};}
+  if(!(c&&c.status==="learned")){S.stats.learnSeq=(S.stats.learnSeq||0)+1;S.learn[key]={status:"learned",on:t,at:Date.now(),seq:S.stats.learnSeq,firstSeen:(c&&c.firstSeen)||(S.stats.seenSeq=(S.stats.seenSeq||0)+1)};}
   save();}
 function markReview(key){const prev=learnStatus(key);const c=S.learn[key];
-  S.learn[key]={status:"review",since:(c&&c.since)||today(),at:Date.now()};
+  S.learn[key]={status:"review",since:(c&&c.since)||today(),at:Date.now(),firstSeen:(c&&c.firstSeen)||(S.stats.seenSeq=(S.stats.seenSeq||0)+1)};
   if(prev==="new"){const t=today();const bkt=key.indexOf("gp:")===0?"gintake":"intake";if(!S.stats[bkt])S.stats[bkt]={};S.stats[bkt][t]=(S.stats[bkt][t]||0)+1;}
   save();}
 function vocabItems(){return vocabAll().map(v=>({key:"v:"+v.id,type:"vocab",data:v}));}
@@ -481,7 +492,7 @@ views.home=function(){
 };
 
 /* ---------- VOCAB ---------- */
-const vocabCfg={mode:"flip",dir:S.settings.dir,filter:"review",amount:20};
+const vocabCfg={mode:"flip",dir:S.settings.dir,filter:"review",amount:20,lfilter:"all",lorder:"seen"};
 let vocabView="study"; let vocabQuery="";
 function statusBadge(key){const s=learnStatus(key);if(s==="learned")return `<span class="badge ok">aprendida</span>`;if(s==="review")return `<span class="badge rv">por repasar</span>`;return "";}
 views.vocab=function(){
@@ -517,25 +528,21 @@ views.vocab=function(){
     <div style="margin-top:22px"><button class="btn big" data-act="startVocab">Empezar</button></div>`;
   }
   // LIST (view-only browser)
-  const q=vocabQuery.trim().toLowerCase();
-  let list=vocabAll();
-  if(q)list=list.filter(v=>((v.jp||"")+(v.reading||"")+(v.es||"")).toLowerCase().includes(q));
-  const rows=list.map(v=>`<div class="brow">
-    <div class="top"><span class="jw jp">${rubyOf(v)}</span>${v.reading&&v.reading!==v.jp?`<span class="rd jp">${esc(v.reading)}</span>`:""}${statusBadge("v:"+v.id)}</div>
-    <div class="mn">${esc(v.es)}</div>
-    ${v.exJp?`<div class="ex jp">${exRuby(v)}${v.exEs?`<span class="tr">${esc(v.exEs)}</span>`:""}</div>`:""}
-  </div>`).join("");
+  const lfilters=[["all","Todas"],["learned","Aprendidas"],["review","Por repasar"],["star","Favoritas"]];
+  const lorders=[["seen","Por aparición"],["cat","Catálogo"]];
+  const list=currentVocabList();
+  const q=vocabQuery.trim();
   return head+`
     <input class="srch" id="vsearch" placeholder="Buscar por japonés, lectura o significado" value="${esc(vocabQuery)}">
-    <p class="hint" style="margin:10px 2px 0">${list.length} ${list.length===1?"palabra":"palabras"}${q?" encontradas":""}. Solo lectura.</p>
-    <div class="browse">${rows||`<p class="empty">Sin resultados.</p>`}</div>`;
+    <div class="seg" data-group="lfilter" style="margin-top:10px">${lfilters.map(m=>`<button class="chip" data-v="${m[0]}" aria-pressed="${(vocabCfg.lfilter||'all')===m[0]}">${m[1]}</button>`).join("")}</div>
+    <div class="seg" data-group="lorder" style="margin-top:8px">${lorders.map(m=>`<button class="chip" data-v="${m[0]}" aria-pressed="${(vocabCfg.lorder||'seen')===m[0]}">${m[1]}</button>`).join("")}</div>
+    <p class="hint" style="margin:10px 2px 0">${list.length} ${list.length===1?"palabra":"palabras"}${q?" · filtradas":""}${(vocabCfg.lorder||'seen')==='seen'?" · en orden de aparición":""}. Solo lectura.</p>
+    <div class="browse">${vocabRowsHTML(list)||`<p class="empty">Sin resultados.</p>`}</div>`;
 };
 afterRender.vocab=function(){
   $("#app").querySelectorAll("[data-vview]").forEach(b=>b.addEventListener("click",()=>{vocabView=b.dataset.vview;render();}));
   const s=$("#vsearch");
-  if(s)s.addEventListener("input",e=>{vocabQuery=e.target.value;const q=vocabQuery.trim().toLowerCase();
-    let list=vocabAll();if(q)list=list.filter(v=>((v.jp||"")+(v.reading||"")+(v.es||"")).toLowerCase().includes(q));
-    const box=$("#app").querySelector(".browse");if(box)box.innerHTML=list.map(v=>`<div class="brow"><div class="top"><span class="jw jp">${rubyOf(v)}</span>${v.reading&&v.reading!==v.jp?`<span class="rd jp">${esc(v.reading)}</span>`:""}${statusBadge("v:"+v.id)}</div><div class="mn">${esc(v.es)}</div>${v.exJp?`<div class="ex jp">${exRuby(v)}${v.exEs?`<span class="tr">${esc(v.exEs)}</span>`:""}</div>`:""}</div>`).join("")||`<p class="empty">Sin resultados.</p>`;});
+  if(s)s.addEventListener("input",e=>{vocabQuery=e.target.value;const box=$("#app").querySelector(".browse");if(box)box.innerHTML=vocabRowsHTML(currentVocabList())||`<p class="empty">Sin resultados.</p>`;});
   $("#app").querySelectorAll('[data-group]').forEach(g=>{
     g.addEventListener("click",e=>{const b=e.target.closest(".chip");if(!b||b.disabled)return;
       const grp=g.dataset.group;const v=b.dataset.v;
@@ -553,6 +560,20 @@ function pickVocab(){
   else list=vocabAll();
   list=shuffle(list);
   if(vocabCfg.amount!=="all") list=list.slice(0,vocabCfg.amount);
+  return list;
+}
+function vocabRowsHTML(list){return list.map(function(v){return `<div class="brow"><div class="top"><span class="jw jp">${rubyOf(v)}</span>${v.reading&&v.reading!==v.jp?`<span class="rd jp">${esc(v.reading)}</span>`:""}${statusBadge("v:"+v.id)}</div><div class="mn">${esc(v.es)}</div>${v.exJp?`<div class="ex jp">${exRuby(v)}${v.exEs?`<span class="tr">${esc(v.exEs)}</span>`:""}</div>`:""}</div>`;}).join("");}
+function currentVocabList(){
+  const q=vocabQuery.trim().toLowerCase();
+  let list=vocabAll();
+  if(q)list=list.filter(v=>((v.jp||"")+(v.reading||"")+(v.es||"")).toLowerCase().includes(q));
+  const f=vocabCfg.lfilter||"all";
+  if(f==="learned")list=list.filter(v=>learnStatus("v:"+v.id)==="learned");
+  else if(f==="review")list=list.filter(v=>learnStatus("v:"+v.id)==="review");
+  else if(f==="star")list=list.filter(v=>S.star["v:"+v.id]);
+  if((vocabCfg.lorder||"seen")==="seen"){
+    list=list.slice().sort((a,b)=>{const fa=(S.learn["v:"+a.id]||{}).firstSeen||0,fb=(S.learn["v:"+b.id]||{}).firstSeen||0;if(fa&&fb)return fa-fb;if(fa)return -1;if(fb)return 1;return 0;});
+  }
   return list;
 }
 
