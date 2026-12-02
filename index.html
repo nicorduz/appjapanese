@@ -529,14 +529,14 @@ views.vocab=function(){
   }
   // LIST (view-only browser)
   const lfilters=[["all","Todas"],["learned","Aprendidas"],["review","Por repasar"],["star","Favoritas"]];
-  const lorders=[["seen","Por aparición"],["cat","Catálogo"]];
+  const lorders=[["seen","Por aparición"],["learned","Por aprendizaje"],["cat","Catálogo"]];
   const list=currentVocabList();
   const q=vocabQuery.trim();
   return head+`
     <input class="srch" id="vsearch" placeholder="Buscar por japonés, lectura o significado" value="${esc(vocabQuery)}">
     <div class="seg" data-group="lfilter" style="margin-top:10px">${lfilters.map(m=>`<button class="chip" data-v="${m[0]}" aria-pressed="${(vocabCfg.lfilter||'all')===m[0]}">${m[1]}</button>`).join("")}</div>
     <div class="seg" data-group="lorder" style="margin-top:8px">${lorders.map(m=>`<button class="chip" data-v="${m[0]}" aria-pressed="${(vocabCfg.lorder||'seen')===m[0]}">${m[1]}</button>`).join("")}</div>
-    <p class="hint" style="margin:10px 2px 0">${list.length} ${list.length===1?"palabra":"palabras"}${q?" · filtradas":""}${(vocabCfg.lorder||'seen')==='seen'?" · en orden de aparición":""}. Solo lectura.</p>
+    <p class="hint" style="margin:10px 2px 0">${list.length} ${list.length===1?"palabra":"palabras"}${q?" · filtradas":""}${(vocabCfg.lorder||'seen')==='seen'?" · en orden de aparición":(vocabCfg.lorder==='learned'?" · aprendidas de antiguas a recientes":"")}. Solo lectura.</p>
     <div class="browse">${vocabRowsHTML(list)||`<p class="empty">Sin resultados.</p>`}</div>`;
 };
 afterRender.vocab=function(){
@@ -571,8 +571,11 @@ function currentVocabList(){
   if(f==="learned")list=list.filter(v=>learnStatus("v:"+v.id)==="learned");
   else if(f==="review")list=list.filter(v=>learnStatus("v:"+v.id)==="review");
   else if(f==="star")list=list.filter(v=>S.star["v:"+v.id]);
-  if((vocabCfg.lorder||"seen")==="seen"){
+  const ord=vocabCfg.lorder||"seen";
+  if(ord==="seen"){
     list=list.slice().sort((a,b)=>{const fa=(S.learn["v:"+a.id]||{}).firstSeen||0,fb=(S.learn["v:"+b.id]||{}).firstSeen||0;if(fa&&fb)return fa-fb;if(fa)return -1;if(fb)return 1;return 0;});
+  }else if(ord==="learned"){
+    list=list.slice().sort((a,b)=>{const A=S.learn["v:"+a.id]||{},B=S.learn["v:"+b.id]||{};const al=A.status==="learned",bl=B.status==="learned";if(al&&bl)return ((A.seq||0)-(B.seq||0))||((A.at||0)-(B.at||0));if(al)return -1;if(bl)return 1;return 0;});
   }
   return list;
 }
