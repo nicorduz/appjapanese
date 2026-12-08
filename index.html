@@ -492,7 +492,7 @@ views.home=function(){
 };
 
 /* ---------- VOCAB ---------- */
-const vocabCfg={mode:"flip",dir:S.settings.dir,filter:"review",amount:20,lfilter:"all",lorder:"seen",ldir:"asc"};
+const vocabCfg={mode:"flip",dir:S.settings.dir,filter:"review",amount:20,order:"shuffle",lfilter:"all",lorder:"seen",ldir:"asc"};
 let vocabView="study"; let vocabQuery="";
 function statusBadge(key){const s=learnStatus(key);if(s==="learned")return `<span class="badge ok">aprendida</span>`;if(s==="review")return `<span class="badge rv">por repasar</span>`;return "";}
 views.vocab=function(){
@@ -504,6 +504,7 @@ views.vocab=function(){
   const dirs=[["jp2es","日本語 → Español"],["es2jp","Español → 日本語"]];
   const filters=[["review","Por repasar"],["learned","Aprendidas"],["all","Todas"],["star","Favoritas"],["mine","Mías"]];
   const amounts=[10,20,30,"all"];
+  const orders=[["shuffle","Al azar"],["asc","Antiguas → recientes"],["desc","Recientes → antiguas"]];
   const head=`
   <div class="subtabs">
     <button class="subtab" aria-selected="${vocabView==='study'}" data-vview="study">Estudiar</button>
@@ -523,6 +524,8 @@ views.vocab=function(){
     <div class="seg" data-group="dir">${dirs.map(m=>`<button class="chip jp" data-v="${m[0]}" aria-pressed="${vocabCfg.dir===m[0]}" ${vocabCfg.mode==="type"?"disabled":""}>${m[1]}</button>`).join("")}</div>
     <div class="label">Qué estudiar</div>
     <div class="seg" data-group="filter">${filters.map(m=>`<button class="chip" data-v="${m[0]}" aria-pressed="${vocabCfg.filter===m[0]}">${m[1]}</button>`).join("")}</div>
+    <div class="label">Orden del repaso</div>
+    <div class="seg" data-group="order">${orders.map(m=>`<button class="chip" data-v="${m[0]}" aria-pressed="${(vocabCfg.order||'shuffle')===m[0]}">${m[1]}</button>`).join("")}</div>
     <div class="label">Cuántas</div>
     <div class="seg" data-group="amount">${amounts.map(a=>`<button class="chip" data-v="${a}" aria-pressed="${String(vocabCfg.amount)===String(a)}">${a==="all"?"Todas":a}</button>`).join("")}</div>
     <div style="margin-top:22px"><button class="btn big" data-act="startVocab">Empezar</button></div>`;
@@ -560,7 +563,13 @@ function pickVocab(){
   else if(vocabCfg.filter==="star"){ list=vocabAll().filter(v=>S.star["v:"+v.id]); }
   else if(vocabCfg.filter==="mine"){ list=S.userVocab.filter(v=>!S.hidden["v:"+v.id]); }
   else list=vocabAll();
-  list=shuffle(list);
+  const ord=vocabCfg.order||"shuffle";
+  if(ord==="asc"||ord==="desc"){
+    const dir=ord==="desc"?-1:1;
+    list=list.slice().sort((a,b)=>{const fa=(S.learn["v:"+a.id]||{}).firstSeen||0,fb=(S.learn["v:"+b.id]||{}).firstSeen||0;if(fa&&fb)return (fa-fb)*dir;if(fa)return -1;if(fb)return 1;return 0;});
+  }else{
+    list=shuffle(list);
+  }
   if(vocabCfg.amount!=="all") list=list.slice(0,vocabCfg.amount);
   return list;
 }
